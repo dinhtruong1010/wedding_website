@@ -3,11 +3,14 @@ import { AnimatePresence, MotionConfig, motion, useInView, useScroll, useSpring,
 import {
   ArrowUp,
   Calendar,
+  Camera,
+  Gem,
   CalendarPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ConciergeBell,
   Clock,
   Download,
   Eye,
@@ -16,6 +19,7 @@ import {
   HeartCrack,
   MailOpen,
   MapPin,
+  MicVocal,
   Menu,
   Music,
   Quote,
@@ -26,7 +30,7 @@ import {
 import { weddingConfig, type GalleryConcept, type ResponsiveImageSource, type WeddingConfig } from './config';
 import { ResponsiveImage, ResponsivePicture, ResponsiveGalleryImage, optimizedSrc } from './components/ResponsiveImage';
 import { CursorEffects } from './components/CursorEffects';
-import { apiUrl, siteId, siteStorageKey } from './site';
+import { apiUrl, siteId, siteStorageKey, siteTimeline, type TimelineStepId } from './site';
 import { Language, languageLabels, localeByLanguage, translations } from './i18n';
 
 // --- Shared helpers ---
@@ -722,7 +726,8 @@ const WeddingDetails = ({ language }: LocalizedProps) => {
       icon: <Clock size={26} />,
       title: t.details.timeTitle,
       content: weddingConfig.weddingTime,
-      sub: t.details.timeSub,
+      // With a timeline, the headline time is when guests should arrive (vows are optional).
+      sub: siteTimeline[siteId].length > 0 ? t.details.timeSubWelcome : t.details.timeSub,
       link: null,
     },
     {
@@ -766,8 +771,86 @@ const WeddingDetails = ({ language }: LocalizedProps) => {
             </motion.div>
           ))}
         </div>
+
+        <DayTimeline language={language} />
       </div>
     </section>
+  );
+};
+
+const TIMELINE_ICONS: Record<TimelineStepId, React.ReactNode> = {
+  vows: <Gem size={20} aria-hidden="true" />,
+  welcome: <Camera size={20} aria-hidden="true" />,
+  dinner: <ConciergeBell size={20} aria-hidden="true" />,
+  party: <MicVocal size={20} aria-hidden="true" />,
+};
+
+/** Minutes since midnight in Hà Nội, whatever the guest's own timezone is. */
+const hanoiMinutes = (time: number) => {
+  const [hours, minutes] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(time)
+    .split(':')
+    .map(Number);
+  return hours * 60 + minutes;
+};
+const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** Programme of the day: vertical on phones, a single row on wider screens. */
+const DayTimeline = ({ language }: LocalizedProps) => {
+  const t = translations[language].details.timeline;
+  const steps = siteTimeline[siteId];
+  const [now, setNow] = useState(() => Date.now());
+  const isWeddingDay = weddingStart !== null && hanoiDate(now) === hanoiDate(weddingStart.getTime());
+
+  // Only on the day itself: re-check every minute to highlight what's happening.
+  useEffect(() => {
+    if (!isWeddingDay) return;
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [isWeddingDay]);
+
+  if (steps.length === 0) return null;
+  const minutesNow = hanoiMinutes(now);
+  let currentIndex = -1;
+  if (isWeddingDay) steps.forEach((step, index) => {
+    if (toMinutes(step.time) <= minutesNow) currentIndex = index;
+  });
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 30 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.3 }}
+      transition={{ duration: 0.6, ease: EASE }}
+      className="cute-card mt-8 px-6 py-10 sm:px-10"
+    >
+      <h3 className="mb-8 text-center font-display text-4xl text-primary">{t.title}</h3>
+      <ol className="day-timeline">
+        {steps.map((step, index) => {
+          const isCurrent = index === currentIndex;
+          return (
+            <motion.li
+              key={step.id}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.6 }}
+              transition={{ duration: 0.5, ease: EASE, delay: index * 0.12 }}
+              className="day-timeline-step"
+              data-current={isCurrent}
+              aria-current={isCurrent ? 'step' : undefined}
+            >
+              <span className="day-timeline-icon">{TIMELINE_ICONS[step.id]}</span>
+              <div className="day-timeline-copy">
+                <time className="day-timeline-time">{step.time.replace(':', 'h')}</time>
+                <p className="day-timeline-title">{t.steps[step.id]}</p>
+                {step.optional ? <p className="day-timeline-note">{t.optional}</p> : null}
+                {isCurrent ? <p className="day-timeline-now">{t.now}</p> : null}
+              </div>
+            </motion.li>
+          );
+        })}
+      </ol>
+    </motion.div>
   );
 };
 

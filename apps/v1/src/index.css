@@ -755,6 +755,106 @@
 .gallery-lightbox-previous { left: 0.25rem; }
 .gallery-lightbox-next { right: 0.25rem; }
 
+/* ---------- Day timeline ---------- */
+
+/* Phones: vertical line on the left with an icon per step. */
+.day-timeline {
+  position: relative;
+  display: grid;
+  gap: 1.75rem;
+  max-width: 22rem;
+  margin: 0 auto;
+}
+.day-timeline::before {
+  position: absolute;
+  top: 1.5rem;
+  bottom: 1.5rem;
+  left: 1.5rem;
+  width: 2px;
+  background: linear-gradient(to bottom, #f3c3d1, #b84d70, #f3c3d1);
+  content: "";
+  transform: translateX(-50%);
+}
+.day-timeline-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+}
+.day-timeline-icon {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 3rem;
+  height: 3rem;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #f3c3d1;
+  border-radius: 9999px;
+  background: #fff;
+  color: var(--color-primary);
+  transition: background-color 200ms ease, color 200ms ease;
+}
+.day-timeline-step[data-current="true"] .day-timeline-icon {
+  border-color: transparent;
+  background: linear-gradient(135deg, #b84d70 0%, #963a5a 100%);
+  color: #fff;
+  box-shadow: 0 0 0 6px rgba(232, 138, 165, 0.25);
+}
+.day-timeline-time {
+  display: block;
+  color: var(--color-primary);
+  font-family: var(--font-headline);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.day-timeline-title {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+.day-timeline-note,
+.day-timeline-now {
+  margin-top: 0.25rem;
+  font-family: var(--font-label);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.day-timeline-note {
+  color: var(--color-on-surface-variant);
+  font-style: italic;
+}
+.day-timeline-now {
+  color: var(--color-primary);
+  text-transform: uppercase;
+}
+
+/* Wider screens: one row, the line running through the icons. */
+@media (min-width: 768px) {
+  .day-timeline {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.5rem;
+    max-width: none;
+  }
+  .day-timeline::before {
+    top: 1.5rem;
+    right: 12.5%;
+    bottom: auto;
+    left: 12.5%;
+    width: auto;
+    height: 2px;
+    background: linear-gradient(to right, #f3c3d1, #b84d70, #f3c3d1);
+    transform: translateY(-50%);
+  }
+  .day-timeline-step {
+    flex-direction: column;
+    gap: 0.9rem;
+    text-align: center;
+  }
+}
+
 /* ---------- Wishes ---------- */
 
 .wish-wall {

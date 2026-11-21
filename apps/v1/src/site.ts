@@ -18,6 +18,27 @@ export const apiUrl = (path: string) => (siteId === 'na' ? `${path}${path.includ
 /** Keeps per-site browser state (saved RSVP etc.) from leaking between invitations. */
 export const siteStorageKey = (key: string) => (siteId === 'na' ? `${key}-na` : key);
 
+export type TimelineStepId = 'vows' | 'welcome' | 'dinner' | 'party';
+
+export interface TimelineStep {
+  /** HH:mm, Hà Nội time. */
+  time: string;
+  id: TimelineStepId;
+  /** Shown as optional (the vows are for close friends). */
+  optional?: boolean;
+}
+
+/** Programme of the day, per invitation. Empty = no timeline shown. */
+export const siteTimeline: Record<SiteId, TimelineStep[]> = {
+  hn: [
+    { time: '16:00', id: 'vows' },
+    { time: '16:30', id: 'welcome' },
+    { time: '17:00', id: 'dinner' },
+    { time: '18:30', id: 'party' },
+  ],
+  na: [],
+};
+
 /** Fields that differ from the Hà Nội content in wedding-content.json. */
 export const siteOverrides: Record<SiteId, Partial<{
   weddingDate: string;
