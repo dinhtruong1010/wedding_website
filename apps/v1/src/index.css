@@ -642,6 +642,30 @@
   text-underline-offset: 0.3em;
   transition: color 180ms ease, text-decoration-color 180ms ease;
 }
+.gallery-view-all {
+  animation: gallery-view-all-shake 4s ease-in-out 1.5s infinite;
+}
+.gallery-view-all:hover,
+.gallery-view-all:focus-visible {
+  animation: none;
+}
+.gallery-view-all-chevron {
+  animation: gallery-view-all-bob 1.6s ease-in-out infinite;
+}
+/* Still for most of the cycle, then a short playful wiggle. */
+@keyframes gallery-view-all-shake {
+  0%, 78%, 100% { transform: rotate(0deg) scale(1); }
+  81% { transform: rotate(-4deg) scale(1.05); }
+  84% { transform: rotate(4deg) scale(1.05); }
+  87% { transform: rotate(-3deg) scale(1.04); }
+  90% { transform: rotate(2deg) scale(1.02); }
+  93% { transform: rotate(0deg) scale(1); }
+}
+@keyframes gallery-view-all-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
+}
+
 .gallery-toggle:hover {
   color: #963a5a;
   text-decoration-color: currentColor;

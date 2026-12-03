@@ -1361,8 +1361,9 @@ const PhotoGallery = ({ language, concepts }: LocalizedProps & { concepts: Galle
       }),
     }))
     .filter((concept) => concept.rows.length > 0);
-  // The lightbox steps through exactly the photos on screen, in reading order.
-  const galleryImages = visibleConcepts.flatMap((concept) => concept.rows.flat());
+  // The lightbox always browses the whole album (all 15), even while collapsed,
+  // so guests can swipe through every photo from any thumbnail.
+  const galleryImages = concepts.flatMap((concept) => concept.rows.flat());
   const count = galleryImages.length;
 
   const toggleExpanded = () => {
@@ -1465,10 +1466,20 @@ const PhotoGallery = ({ language, concepts }: LocalizedProps & { concepts: Galle
 
         {totalCount > GALLERY_PREVIEW_COUNT ? (
           <div className="mx-auto mt-6 flex max-w-4xl justify-center">
-            <button type="button" onClick={toggleExpanded} aria-expanded={isExpanded} className="gallery-toggle">
-              {isExpanded ? t.gallery.showLess : t.gallery.showAll}
-              {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-            </button>
+            {isExpanded ? (
+              <button type="button" onClick={toggleExpanded} aria-expanded="true" className="gallery-toggle">
+                {t.gallery.showLess}
+                <ChevronUp size={14} aria-hidden="true" />
+              </button>
+            ) : (
+              // Collapsed: a filled pill with a beating heart and a gentle shake every few
+              // seconds, so guests notice there are more photos.
+              <button type="button" onClick={toggleExpanded} aria-expanded="false" className="btn-cute gallery-view-all px-7 py-3 text-xs uppercase">
+                <Heart size={14} fill="currentColor" className="animate-heartbeat" aria-hidden="true" />
+                {t.gallery.showAll}
+                <ChevronDown size={16} className="gallery-view-all-chevron" aria-hidden="true" />
+              </button>
+            )}
           </div>
         ) : null}
       </div>

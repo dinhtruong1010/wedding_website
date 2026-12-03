@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 /** Production URL used for absolute link-preview URLs (override with VITE_SITE_URL). */
-const DEFAULT_SITE_URL = 'https://weddingwebsite-beannnalee.vercel.app';
+const DEFAULT_SITE_URL = 'https://truongngawedding.vercel.app';
 
 /** Text that differs on the Nghệ An page (/na). Keep in sync with src/site.ts. */
 const NA_META: Array<[string, string]> = [
