@@ -92,7 +92,7 @@ export const translations = {
         now: 'Đang diễn ra',
         steps: {
           vows: 'Lễ Vows',
-          welcome: 'Đón khách & chụp Photobooth',
+          welcome: 'Đón khách và chụp ảnh',
           dinner: 'Khai tiệc',
           party: 'Giao lưu văn nghệ',
         },
@@ -280,7 +280,7 @@ export const translations = {
         now: 'Happening now',
         steps: {
           vows: 'Wedding Vows',
-          welcome: 'Welcome & Photobooth',
+          welcome: 'Welcome & photos',
           dinner: 'Dinner',
           party: 'Music & Celebration',
         },
