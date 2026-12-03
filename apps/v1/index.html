@@ -77,7 +77,8 @@
     </div>
     <script>
       try {
-        if (localStorage.getItem('wedding-language') === 'en') {
+        var lang = location.pathname.toLowerCase().split('/').filter(Boolean).pop();
+        if (lang === 'en' || (lang !== 'vi' && localStorage.getItem('wedding-language') === 'en')) {
           document.documentElement.lang = 'en';
           document.querySelector('.boot-text').textContent = 'Opening invitation…';
         }

@@ -30,7 +30,7 @@ import {
 import { weddingConfig, type GalleryConcept, type ResponsiveImageSource, type WeddingConfig } from './config';
 import { ResponsiveImage, ResponsivePicture, ResponsiveGalleryImage, optimizedSrc } from './components/ResponsiveImage';
 import { CursorEffects } from './components/CursorEffects';
-import { apiUrl, siteId, siteStorageKey, siteTimeline, type TimelineStepId } from './site';
+import { apiUrl, languagePath, siteId, siteStorageKey, siteTimeline, urlLanguage, type TimelineStepId } from './site';
 import { Language, languageLabels, localeByLanguage, translations } from './i18n';
 
 // --- Shared helpers ---
@@ -1878,6 +1878,8 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(() => readStorage('wedding-audio-muted') === 'true');
   const [language, setLanguage] = useState<Language>(() => {
+    // A language in the URL (/en, /vi) wins over the one saved from a previous visit.
+    if (urlLanguage) return urlLanguage;
     const savedLanguage = readStorage('wedding-language');
     return savedLanguage === 'en' || savedLanguage === 'vi' ? savedLanguage : 'vi';
   });
@@ -1886,9 +1888,14 @@ export default function App() {
     if (!isOpened) setMediaConfig(activeConfig);
   }, [activeConfig, isOpened]);
 
+  const languageChanged = useRef(false);
   useEffect(() => {
     writeStorage('wedding-language', language);
     document.documentElement.lang = language;
+    // After the guest switches language, keep the URL in sync so a shared link opens
+    // in the same language. The first render leaves the URL as the guest opened it.
+    if (languageChanged.current) window.history.replaceState(null, '', languagePath(language));
+    languageChanged.current = true;
   }, [language]);
 
   // index.html carries the Hà Nội title; keep the tab title in sync with the active site.

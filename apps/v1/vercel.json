@@ -4,6 +4,7 @@
   "outputDirectory": "dist",
   "installCommand": "npm install",
   "rewrites": [
+    { "source": "/(en|vi)", "destination": "/index.html" },
     { "source": "/na", "destination": "/na.html" },
     { "source": "/na/(.*)", "destination": "/na.html" }
   ],
