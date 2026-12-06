@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
 import {
   ArrowLeft, Bell, Captions, ChevronDown, ChevronLeft, ChevronRight, Info, Layers, Maximize, Minimize,
-  Pause, Play, Plus, RotateCcw, RotateCw, Search, SkipForward, ThumbsUp, VenetianMask, Volume2, VolumeX,
+  Circle, Download, Pause, Play, Plus, RotateCcw, RotateCw, Search, SkipForward, ThumbsUp, VenetianMask, Volume2, VolumeX,
 } from 'lucide-react';
-import { optimizedSrc } from '../components/ResponsiveImage';
+import { img, load, media, preloadAll, type Asset, type PreloadProgress } from './assets';
+import { canRecord, download, setMuted as setSoundMuted, startRecording, startSound, type Recording } from './audio';
 import { film, sceneSeconds, type Episode } from './content';
 import './film.css';
 
@@ -20,33 +21,6 @@ import './film.css';
  */
 
 const SPEED = Math.max(0.25, Number(new URLSearchParams(window.location.search).get('speed')) || 1);
-const img = (url: string, width: 480 | 960 | 1600 = 960) => (url ? optimizedSrc(url, width) : '');
-
-/** Original "boom" made with Web Audio, so we don't ship Netflix's sound. */
-const playBoom = () => {
-  try {
-    const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    const now = ctx.currentTime;
-    const out = ctx.createGain();
-    out.gain.setValueAtTime(0.0001, now);
-    out.gain.exponentialRampToValueAtTime(0.9, now + 0.02);
-    out.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
-    out.connect(ctx.destination);
-    for (const [freq, end] of [[110, 45], [165, 60], [55, 32]] as const) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.exponentialRampToValueAtTime(end, now + 1.6);
-      osc.connect(out);
-      osc.start(now);
-      osc.stop(now + 2.5);
-    }
-    setTimeout(() => ctx.close(), 3000);
-  } catch {
-    /* no audio: the intro still plays */
-  }
-};
-
 const daysUntil = (isoDate: string) => Math.ceil((new Date(`${isoDate}T00:00:00+07:00`).getTime() - Date.now()) / 86_400_000);
 const formatDate = (isoDate: string) => isoDate.split('-').reverse().join('.');
 const clock = (seconds: number) => {
@@ -65,6 +39,28 @@ const episodeTiming = (ep: Episode) => {
   const body = durations.reduce((a, b) => a + b, 0);
   return { durations, body, total: body + POSTPLAY };
 };
+
+/** Everything one episode shows, at the sizes it shows them. */
+const episodeAssets = (ep: Episode): Asset[] => [
+  ...ep.scenes.map((s): Asset => (s.video ? { kind: 'file', url: s.video } : { kind: 'image', url: img(s.image ?? '', 1600) })),
+  { kind: 'image', url: img(ep.thumbnail, 960) },
+];
+
+/** Every file of the film, in the order it appears on screen. */
+const filmAssets = (): Asset[] => [
+  ...film.profiles.people.filter((p) => p.image).flatMap((p): Asset[] => [
+    { kind: 'image', url: img(p.image, 960) },
+    { kind: 'image', url: img(p.image, 480) },
+  ]),
+  { kind: 'file', url: film.musicUrl },
+  { kind: 'image', url: img(film.billboard.image, 1600) },
+  ...film.episodes.map((ep): Asset => ({ kind: 'image', url: img(ep.thumbnail, 480) })),
+  ...film.rows.flatMap((row) => row.images.map((url): Asset => ({ kind: 'image', url: img(url, 480) }))),
+  ...film.episodes.flatMap(episodeAssets),
+  { kind: 'image', url: img(film.rows[0].images[0], 1600) },
+];
+
+const formatMB = (bytes: number) => `${(bytes / 1_048_576).toFixed(1).replace('.', ',')} MB`;
 
 // ───────────────────────────── screens ─────────────────────────────
 
@@ -345,6 +341,8 @@ const Details = ({ onEpisode, onClose }: { onEpisode: (ep: number) => void; onCl
 
 const SceneMedia = ({ scene, seconds, flip, paused }: { scene: Episode['scenes'][number]; seconds: number; flip: boolean; paused: boolean }) => {
   const video = useRef<HTMLVideoElement>(null);
+  // Pick the preloaded copy once, so the element never switches source mid-scene.
+  const [videoSrc] = useState(() => (scene.video ? media(scene.video) : ''));
   useEffect(() => {
     const v = video.current;
     if (!v) return;
@@ -356,7 +354,7 @@ const SceneMedia = ({ scene, seconds, flip, paused }: { scene: Episode['scenes']
       <video
         ref={video}
         className="film-scene__video"
-        src={`${scene.video}#t=${scene.start ?? 0}`}
+        src={videoSrc}
         muted
         playsInline
         autoPlay
@@ -395,6 +393,11 @@ const Player = ({
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const done = useRef(false);
+
+  // Fetch the next episode now, in case the full preload hasn't reached it yet.
+  useEffect(() => {
+    if (next) episodeAssets(next).forEach((asset) => void load(asset));
+  }, [next]);
 
   useEffect(() => {
     // An interval with real elapsed time keeps the clock right even when frames are throttled.
@@ -589,6 +592,8 @@ interface Director {
   show: () => void;
   hide: () => void;
   next: () => void;
+  /** End of the film (stops a recording). */
+  finish: () => void;
 }
 
 type Script = (d: Director, step: Step) => Promise<void>;
@@ -683,6 +688,8 @@ const SCRIPTS: Partial<Record<StepId, Script>> = {
   },
   credits: async (d) => {
     d.hide();
+    await d.wait(CREDITS_SECONDS);
+    d.finish();
   },
 };
 
@@ -714,6 +721,12 @@ export default function FilmShow() {
   const [cursorShown, setCursorShown] = useState(false);
   const [pressing, setPressing] = useState(0);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const startedRef = useRef(false);
+  const [progress, setProgress] = useState<PreloadProgress>({ done: 0, total: 1, bytes: 0 });
+  const [musicSrc, setMusicSrc] = useState(film.musicUrl);
+  const [recording, setRecording] = useState<'idle' | 'recording' | 'saving' | 'saved' | 'error'>('idle');
+  const recorderRef = useRef<Recording | null>(null);
+  const onFinishRef = useRef<() => void>(() => {});
   const hideTimer = useRef<number>();
   const swipeStart = useRef<number | null>(null);
   const pausedRef = useRef(paused);
@@ -766,13 +779,17 @@ export default function FilmShow() {
       }
       const duration = seconds / SPEED;
       // Different easings on x and y make the path curve a little, like a hand.
-      await Promise.all([
-        animate(cx, x, { duration, ease: [0.45, 0, 0.2, 1] }),
-        animate(cy, y, { duration, ease: [0.2, 0.55, 0.3, 1] }),
-      ]);
+      const ax = animate(cx, x, { duration, ease: [0.45, 0, 0.2, 1] });
+      const ay = animate(cy, y, { duration, ease: [0.2, 0.55, 0.3, 1] });
+      // If the browser stops animation frames (tab hidden), don't hang: land on the target.
+      await Promise.race([Promise.all([ax, ay]), sleep(duration * 1000 + 400)]);
+      ax.stop();
+      ay.stop();
+      cx.set(x);
+      cy.set(y);
       alive();
     };
-    const find = async (id: string, timeoutSeconds = 4) => {
+    const find = async (id: string, timeoutSeconds = 12) => {
       const until = Date.now() + timeoutSeconds * 1000;
       for (;;) {
         const el = query(id);
@@ -782,8 +799,16 @@ export default function FilmShow() {
         alive();
       }
     };
+    /** Missing targets are skipped (a slow screen must not stop the whole film). */
+    const tryFind = (id: string) =>
+      find(id).catch((error: unknown) => {
+        if (error === ABORT) throw error;
+        console.warn(error);
+        return null;
+      });
     const move = async (id: string, seconds = 0.9) => {
-      const el = await find(id);
+      const el = await tryFind(id);
+      if (!el) return;
       const r = el.getBoundingClientRect();
       await glide(r.left + r.width * 0.5, r.top + r.height * 0.55, seconds);
       setHover(el);
@@ -797,6 +822,10 @@ export default function FilmShow() {
         await glide(window.innerWidth * xf, window.innerHeight * yf, seconds);
       },
       click: async (id) => {
+        if (!(await tryFind(id))) {
+          next(); // the click would have moved on; keep the film going
+          return;
+        }
         await move(id);
         await wait(0.25);
         setPressing((n) => n + 1);
@@ -808,19 +837,24 @@ export default function FilmShow() {
         const el = document.querySelector<HTMLElement>(`${scope} [data-scroll="${container}"]`);
         if (!el) return;
         setHover(null);
-        const target = targetId ? await find(targetId) : null;
+        const target = targetId ? await tryFind(targetId) : null;
+        if (targetId && !target) return;
         const to = target ? el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - offset : 0;
         if (document.hidden) {
           el.scrollTop = to;
           await wait(seconds);
           return;
         }
-        await animate(el.scrollTop, to, { duration: seconds / SPEED, ease: [0.4, 0, 0.2, 1], onUpdate: (v) => { el.scrollTop = v; } });
+        const scrolling = animate(el.scrollTop, to, { duration: seconds / SPEED, ease: [0.4, 0, 0.2, 1], onUpdate: (v) => { el.scrollTop = v; } });
+        await Promise.race([scrolling, sleep((seconds / SPEED) * 1000 + 400)]);
+        scrolling.stop();
+        el.scrollTop = to;
         alive();
       },
       show: () => setCursorShown(true),
       hide: () => setCursorShown(false),
       next,
+      finish: () => onFinishRef.current(),
     };
     SCRIPTS[step.id]?.(director, step).catch((error) => {
       if (error !== ABORT) console.warn(error);
@@ -828,26 +862,49 @@ export default function FilmShow() {
     return () => setHover(null);
   }, [started, stepIndex, step, next, cx, cy]);
 
+  // Preload the whole film from the start screen; use the local copy of the music if it
+  // arrives before the film starts (switching later would restart the song).
+  useEffect(() => {
+    void load({ kind: 'file', url: film.musicUrl }).then(() => {
+      if (!startedRef.current) setMusicSrc(media(film.musicUrl));
+    });
+    void preloadAll(filmAssets(), setProgress);
+  }, []);
+
   const start = useCallback(() => {
-    if (started) return;
+    if (startedRef.current) return;
+    startedRef.current = true;
     setStarted(true);
     setStepIndex(0);
-    playBoom();
-    const audio = audioRef.current;
-    if (audio) {
-      audio.volume = 0;
-      // Let the boom ring out, then fade the music in.
-      window.setTimeout(() => {
-        audio.play().catch(() => {});
-        let v = 0;
-        const fade = window.setInterval(() => {
-          v = Math.min(0.7, v + 0.05);
-          audio.volume = v;
-          if (v >= 0.7) window.clearInterval(fade);
-        }, 120);
-      }, 2200);
+    if (audioRef.current) startSound(audioRef.current, SPEED);
+  }, []);
+
+  // End of the credits: save the recording, if one is running.
+  onFinishRef.current = async () => {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    recorderRef.current = null;
+    setRecording('saving');
+    await sleep(1500);
+    const { blob, extension } = await recorder.stop();
+    download(blob, `truong-nga-love-series.${extension}`);
+    setRecording('saved');
+  };
+
+  const record = useCallback(async () => {
+    if (startedRef.current || !audioRef.current) return;
+    try {
+      await document.documentElement.requestFullscreen?.().catch(() => {});
+      const recorder = await startRecording(audioRef.current);
+      recorderRef.current = recorder;
+      recorder.onEnded(() => void onFinishRef.current());
+      setRecording('recording');
+      await sleep(600); // let the "sharing this tab" prompt close before the first frame
+      start();
+    } catch {
+      setRecording('error'); // permission denied or unsupported
     }
-  }, [started]);
+  }, [start]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -861,14 +918,14 @@ export default function FilmShow() {
   }, []);
 
   useEffect(() => {
-    if (audioRef.current) audioRef.current.muted = muted;
+    setSoundMuted(muted);
   }, [muted]);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !started) return;
     if (paused) audio.pause();
-    else if (audio.volume > 0) audio.play().catch(() => {});
+    else audio.play().catch(() => {});
   }, [paused, started]);
 
   const showControls = useCallback(() => {
@@ -966,8 +1023,8 @@ export default function FilmShow() {
 
   return (
     <div
-      className={`film${controlsVisible || paused ? '' : ' film--idle'}${paused ? ' film--paused' : ''}`}
-      onPointerMove={started ? showControls : undefined}
+      className={`film${(controlsVisible || paused) && recording !== 'recording' ? '' : ' film--idle'}${paused ? ' film--paused' : ''}${recording === 'recording' ? ' film--recording' : ''}`}
+      onPointerMove={started && recording !== 'recording' ? showControls : undefined}
       onPointerDown={(e) => { swipeStart.current = e.clientX; }}
       onPointerUp={(e) => {
         if (swipeStart.current === null || !started) return;
@@ -976,15 +1033,34 @@ export default function FilmShow() {
         if (Math.abs(dx) > 60) (dx < 0 ? next : prev)();
       }}
     >
-      <audio ref={audioRef} src={film.musicUrl} loop preload="auto" />
+      <audio ref={audioRef} src={musicSrc} loop preload="auto" />
 
       {!started ? (
-        <button type="button" className="film-start" onClick={start}>
+        <div className="film-start">
           <Wordmark />
-          <span className="film-start__play"><Play size={34} fill="currentColor" /></span>
+          <button type="button" className="film-start__play" onClick={start} aria-label={film.start.title}>
+            <Play size={34} fill="currentColor" />
+          </button>
           <span className="film-start__title">{film.start.title}</span>
+          <div className={`film-preload${progress.done >= progress.total ? ' is-done' : ''}`}>
+            <span className="film-preload__bar"><span style={{ width: `${(progress.done / progress.total) * 100}%` }} /></span>
+            <span className="film-preload__text">
+              {progress.done >= progress.total
+                ? `Đã tải xong ${progress.total} tệp · ${formatMB(progress.bytes)} · chiếu được cả khi mất mạng`
+                : `Đang tải trước phim · ${progress.done}/${progress.total} tệp · ${formatMB(progress.bytes)}`}
+            </span>
+          </div>
           <span className="film-start__hint">{film.start.hint}</span>
-        </button>
+          {canRecord() && (
+            <button type="button" className="film-start__record" onClick={record} disabled={progress.done < progress.total}>
+              <Circle size={14} fill="currentColor" /> Xuất thành video
+            </button>
+          )}
+          {recording === 'error' && <span className="film-start__error">Không ghi được: cần Chrome hoặc Edge và cho phép chia sẻ tab này.</span>}
+          <span className="film-start__note">
+            Xuất video: chọn <b>tab này</b> khi trình duyệt hỏi, để nguyên cửa sổ trong lúc phim chạy (~4 phút), file sẽ tự tải về khi hết phim.
+          </span>
+        </div>
       ) : (
         <>
           <AnimatePresence mode="wait">
@@ -1008,6 +1084,13 @@ export default function FilmShow() {
             </svg>
             {pressing > 0 && <span key={pressing} className="film-cursor__ripple" />}
           </motion.div>
+
+          {(recording === 'saving' || recording === 'saved') && (
+            <div className="film-saved">
+              <Download size={18} />
+              {recording === 'saving' ? 'Đang lưu video…' : 'Đã lưu video vào thư mục Tải xuống'}
+            </div>
+          )}
 
           <div className="film-controls" onPointerDown={(e) => e.stopPropagation()}>
             <button type="button" onClick={prev} disabled={stepIndex === 0} aria-label="Cảnh trước"><ChevronLeft /></button>

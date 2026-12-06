@@ -35,3 +35,7 @@ apps/v1/public/data/anh_hoang_hon/
 apps/v1/public/data/anh_phim_truong/
 apps/v1/public/data/anh_studio/
 apps/v1/public/data/*.zip
+
+# Film photos / video cuts: served from Vercel Blob (apps/v1/scripts/upload-blob-media.mjs).
+apps/v1/public/film/*
+!apps/v1/public/film/.gitkeep

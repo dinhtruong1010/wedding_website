@@ -6,6 +6,8 @@
  * ▸ An episode whose list is empty uses its Love Story photo and text (from the invitation).
  * ▸ Videos play muted under the music. Short H.264 MP4 cuts (≤ 10 s, 1080p, a few MB each)
  *   keep the page fast; trim with `start` + `seconds` instead of exporting many files.
+ * ▸ public/film/ is not committed (git-ignored): before deploying, upload it to Vercel Blob
+ *   with `node apps/v1/scripts/upload-blob-media.mjs` (see the script).
  */
 import { weddingConfig } from '../config';
 import { translations } from '../i18n';
@@ -42,6 +44,13 @@ const customScenes: Scene[][] = [
 
 const vi = translations.vi;
 const { groomName, brideName } = weddingConfig;
+
+/**
+ * On the deployed site, /film/... files are served from Vercel Blob (upload them with
+ * apps/v1/scripts/upload-blob-media.mjs). Locally they come from apps/v1/public/film/.
+ */
+const blobBase = import.meta.env.PROD ? (import.meta.env.VITE_BLOB_PUBLIC_BASE_URL ?? '').replace(/\/$/, '') : '';
+const fromBlob = (path?: string) => (path && blobBase && path.startsWith('/film/') ? `${blobBase}/wedding${path}` : path);
 
 /** Last word of each name, e.g. "Trường", "Ngà". */
 const short = (name: string) => name.trim().split(/\s+/).pop() ?? name;
@@ -102,7 +111,7 @@ export const film = {
   season: 'Mùa 1: Chuyện chúng mình',
   episodes: vi.story.timeline.map((chapter, index) => {
     const photo = weddingConfig.storyImages[index % weddingConfig.storyImages.length];
-    const custom = customScenes[index] ?? [];
+    const custom = (customScenes[index] ?? []).map((s) => ({ ...s, image: fromBlob(s.image), video: fromBlob(s.video) }));
     const scenes: Scene[] = custom.length ? custom : sentences(chapter.description).map((text) => ({ image: photo, text }));
     return {
       title: chapter.title,
