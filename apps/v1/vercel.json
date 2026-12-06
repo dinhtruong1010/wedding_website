@@ -5,6 +5,7 @@
   "installCommand": "npm install",
   "rewrites": [
     { "source": "/(en|vi)", "destination": "/index.html" },
+    { "source": "/film", "destination": "/index.html" },
     { "source": "/na", "destination": "/na.html" },
     { "source": "/na/(.*)", "destination": "/na.html" }
   ],
