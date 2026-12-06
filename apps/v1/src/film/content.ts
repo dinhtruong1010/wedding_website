@@ -1,56 +1,74 @@
 /**
  * Content of the Netflix-style wedding film at /film.
  *
- * ▸ To add your own photos / video cuts to an episode, fill its list in `customScenes` below.
- *   Put the files in apps/v1/public/film/, e.g. public/film/ep1/01.jpg → '/film/ep1/01.jpg'.
- * ▸ An episode whose list is empty uses its Love Story photo and text (from the invitation).
- * ▸ Videos play muted under the music. Short H.264 MP4 cuts (≤ 10 s, 1080p, a few MB each)
- *   keep the page fast; trim with `start` + `seconds` instead of exporting many files.
- * ▸ public/film/ is not committed (git-ignored): before deploying, upload it to Vercel Blob
- *   with `node apps/v1/scripts/upload-blob-media.mjs` (see the script).
+ * ▸ Photos and videos live in apps/v1/public/film/<episode folder>/ (git-ignored, served from
+ *   Vercel Blob on deploy: `node apps/v1/scripts/upload-blob-media.mjs --film`).
+ * ▸ After adding / renaming files, refresh the list: `node apps/v1/scripts/film-manifest.mjs`.
+ * ▸ Each episode is a list of scenes; see `Scene` for what a scene can be.
  */
 import { weddingConfig } from '../config';
 import { translations } from '../i18n';
-import { siteTimeline } from '../site';
+import { siteOverrides, siteTimeline } from '../site';
+import media from './media.json';
+
+/** How a group of photos comes on screen. */
+export type PhotoEffect =
+  /** Photos shot onto the screen one after another, landing scattered like prints. */
+  | 'burst'
+  /** A strip of photos drifting sideways, like a travel film reel. */
+  | 'filmstrip'
+  /** Prints dropped one by one onto a pile. */
+  | 'stack'
+  /** One photo at a time, slow zoom and cross-fade. */
+  | 'slideshow';
 
 export interface Scene {
-  /** Photo URL. Use `image` or `video`. */
+  /** One photo (slow zoom). */
   image?: string;
-  /** Video clip URL (mp4/webm). */
+  /** Several photos with an effect. */
+  images?: string[];
+  effect?: PhotoEffect;
+  /** Video clip. */
   video?: string;
-  /** Video only: second of the clip the cut starts at. Default 0. */
+  /** Video only: second the cut starts at. */
   start?: number;
-  /** Seconds on screen. Default: by text length for photos (4.5–8 s), 6 s for videos. */
+  /** Video only: play the clip's own sound (the music is turned down meanwhile). */
+  sound?: boolean;
+  /** Full-screen text card, e.g. "To be continued…". */
+  card?: string;
+  /** Seconds on screen. Default: the clip's length for videos, by photo count / text otherwise. */
   seconds?: number;
-  /** Subtitle shown at the bottom of the screen. */
+  /** Subtitle at the bottom of the screen. */
   text?: string;
 }
-
-const customScenes: Scene[][] = [
-  // Tập 1: Tấm vé định mệnh. Example (remove the // to use):
-  // [
-  //   { image: '/film/ep1/01.jpg', text: 'Một tấm vé xe cần người nhận lại…' },
-  //   { video: '/film/ep1/cut1.mp4', start: 3, seconds: 6, text: '…và một tin nhắn lịch sự.' },
-  // ],
-  [],
-  [], // Tập 2: Lời ngỏ đầu tiên
-  [], // Tập 3: Chuyến đi đầu tiên
-  [], // Tập 4: Bắt đầu yêu xa
-  [], // Tập 5: Những chuyến bay mang theo cái ôm
-  [], // Tập 6: Lời cầu hôn dưới hoàng hôn
-  [], // Tập 7: Khép lại hành trình yêu xa
-  [], // Tập 8: Về chung một nhà
-];
 
 const vi = translations.vi;
 const { groomName, brideName } = weddingConfig;
 
 /**
- * On the deployed site, /film/... files are served from Vercel Blob (upload them with
- * apps/v1/scripts/upload-blob-media.mjs). Locally they come from apps/v1/public/film/.
+ * On the deployed site, /film/... files are served from Vercel Blob (same paths under
+ * wedding/). Locally they come from apps/v1/public/film/. Paths are URL-encoded
+ * because the folder names have spaces and Vietnamese letters.
  */
 const blobBase = import.meta.env.PROD ? (import.meta.env.VITE_BLOB_PUBLIC_BASE_URL ?? '').replace(/\/$/, '') : '';
-const fromBlob = (path?: string) => (path && blobBase && path.startsWith('/film/') ? `${blobBase}/wedding${path}` : path);
+const filmUrl = (path: string) => encodeURI(blobBase ? `${blobBase}/wedding/film/${path}` : `/film/${path}`);
+
+type MediaFile = { file: string; kind: 'image' | 'video'; duration?: number; audio?: boolean; width?: number; height?: number };
+const folders = media.folders as Record<string, MediaFile[]>;
+const videoLength = new Map<string, number>();
+
+/** Photos of an episode folder, in file-name order. */
+const photos = (folder: string) => (folders[folder] ?? []).filter((f) => f.kind === 'image').map((f) => filmUrl(`${folder}/${f.file}`));
+/** A video of an episode folder (the first one when no name is given). */
+const video = (folder: string, name?: string) => {
+  const file = (folders[folder] ?? []).find((f) => f.kind === 'video' && (!name || f.file === name));
+  if (!file) return undefined;
+  const url = filmUrl(`${folder}/${file.file}`);
+  if (file.duration) videoLength.set(url, file.duration);
+  return url;
+};
+
+const introFile = (media.files as Record<string, Omit<MediaFile, 'file'>>)['netflix_intro.mp4'];
 
 /** Last word of each name, e.g. "Trường", "Ngà". */
 const short = (name: string) => name.trim().split(/\s+/).pop() ?? name;
@@ -58,22 +76,108 @@ const short = (name: string) => name.trim().split(/\s+/).pop() ?? name;
 const albumOf = (id: 'sunset' | 'garden' | 'studio') =>
   weddingConfig.galleryConcepts.find((c) => c.id === id)?.rows.flat() ?? [];
 
-/** Description → one subtitle per sentence (very short sentences are merged). */
-const sentences = (text: string) =>
-  text.split(/(?<=[.!?…])\s+/).reduce<string[]>((out, s) => {
-    if (out.length && out[out.length - 1].length < 45) out[out.length - 1] += ` ${s}`;
-    else out.push(s);
-    return out;
-  }, []);
+const story = vi.story.timeline;
+const naDate = (siteOverrides.na.weddingDate ?? '').split('-').reverse().join('.');
 
-export const sceneSeconds = (scene: Scene) =>
-  scene.seconds ?? (scene.video ? 6 : Math.min(8, Math.max(4.5, (scene.text?.length ?? 0) / 15)));
+const SECONDS_PER_PHOTO: Record<PhotoEffect, number> = { burst: 0.9, filmstrip: 1.7, stack: 1.6, slideshow: 3.4 };
+
+export const sceneSeconds = (scene: Scene) => {
+  if (scene.seconds) return scene.seconds;
+  if (scene.video) return Math.max(2, (videoLength.get(scene.video) ?? 6) - (scene.start ?? 0));
+  if (scene.card) return 3.2;
+  if (scene.images?.length) return Math.max(5, 2 + scene.images.length * SECONDS_PER_PHOTO[scene.effect ?? 'slideshow']);
+  return Math.min(8, Math.max(4.5, (scene.text?.length ?? 0) / 15));
+};
+
+/** Photos for the album rows and fallbacks, from the main invitation. */
+const fallback = weddingConfig.storyImages;
+
+// ───────────────────────────── the 6 episodes ─────────────────────────────
+
+const F1 = '1. làm quen';
+const F2 = '2. tỏ tình';
+const F3 = '3. hen ho o singapore';
+const F4 = '4. cầu hôn';
+const F5 = '5. ăn hỏi ở Nghệ An';
+const F6 = '6. cưới ở Nghệ An';
+
+const orFallback = (list: string[], index: number) => (list.length ? list : [fallback[index % fallback.length]]);
+
+const episodes = [
+  {
+    title: 'Gặp gỡ',
+    date: story[0].date,
+    description: story[0].description,
+    scenes: [
+      // The chat is typed out inside the video (made with tools/chat-video): no subtitle.
+      { video: video(F1, 'tam-ve-dinh-menh.mp4') },
+      { card: 'To be continued…' },
+      { images: orFallback(photos(F1), 0), effect: 'burst', text: 'Chẳng ai nghĩ rằng chuyến xe ấy không đưa ai đi đâu, mà lại đưa hai người tìm thấy nhau.' },
+    ],
+  },
+  {
+    title: 'Tỏ tình',
+    date: story[1].date,
+    description: story[1].description,
+    scenes: orFallback(photos(F2), 1).map((image, i) => ({
+      image,
+      text: [
+        'Từ một tin nhắn hỏi han, những cuộc trò chuyện cứ thế dài thêm mỗi tối.',
+        'Rồi một ngày tháng Tư se lạnh, anh không muốn chỉ là “người mua lại vé xe” nữa. Một câu ngỏ lời, và ai đó đã gật đầu.',
+      ][i],
+    })),
+  },
+  {
+    title: 'Hẹn hò khi yêu xa',
+    date: 'HÀ NỘI ⇄ SINGAPORE',
+    description:
+      'Một người ở Hà Nội, một người ở Singapore. Yêu thương gửi qua màn hình nhỏ, và mỗi chuyến bay là một lần được ôm nhau thật chặt.',
+    scenes: [
+      { images: orFallback(photos(F3), 3), effect: 'filmstrip', text: 'Một người ở Hà Nội, một người ở Singapore.' },
+      { card: 'Mỗi chuyến bay là một cái ôm', seconds: 2.8 },
+    ],
+  },
+  {
+    title: 'Cầu hôn',
+    date: story[5].date,
+    description: story[5].description,
+    scenes: [
+      { video: video(F4), sound: true },
+      { card: 'Và em đã nói “Em đồng ý”', seconds: 3.2 },
+    ],
+  },
+  {
+    title: 'Ăn hỏi',
+    date: 'NGHỆ AN',
+    description:
+      'Hai bên gia đình gặp mặt, mâm quả đỏ thắm và những lời chúc phúc đầu tiên. Từ hôm nay, hai đứa chính thức là “người một nhà”.',
+    scenes: [
+      { images: orFallback(photos(F5), 4), effect: 'stack', text: 'Mâm quả đỏ thắm, hai bên gia đình chung một niềm vui.' },
+    ],
+  },
+  {
+    title: 'Đám cưới ở quê',
+    date: `${naDate} · NGHỆ AN`,
+    description:
+      'Ngày đón dâu ở quê nhà: họ hàng, làng xóm, tiếng cười và những giọt nước mắt hạnh phúc. Về chung một nhà, thật rồi.',
+    scenes: [
+      { images: orFallback(photos(F6), 6), effect: 'slideshow', text: 'Về chung một nhà, ở nơi mọi chuyện bắt đầu.' },
+    ],
+  },
+].map((ep, index) => {
+  // Drop scenes whose file is missing (e.g. a video not added yet).
+  const scenes = (ep.scenes as Scene[]).filter((s) => !('video' in s) || s.video);
+  const firstPhoto = scenes.find((s) => s.image)?.image ?? scenes.find((s) => s.images?.length)?.images?.[0];
+  return { ...ep, scenes, thumbnail: firstPhoto ?? fallback[index % fallback.length] };
+});
 
 export const film = {
   /** Our own wordmark, not Netflix's logo. */
   wordmark: `${short(groomName)} ♥ ${short(brideName)}`.toUpperCase(),
   seriesLabel: 'LOVE SERIES',
   musicUrl: '/audio/Audio_ido.mp3',
+  /** Opening video (plays with its own sound before the music). Empty = animated wordmark. */
+  intro: introFile ? { video: filmUrl('netflix_intro.mp4'), seconds: introFile.duration ?? 4 } : null,
 
   start: {
     title: 'Nhấn để bắt đầu',
@@ -109,18 +213,7 @@ export const film = {
   },
 
   season: 'Mùa 1: Chuyện chúng mình',
-  episodes: vi.story.timeline.map((chapter, index) => {
-    const photo = weddingConfig.storyImages[index % weddingConfig.storyImages.length];
-    const custom = (customScenes[index] ?? []).map((s) => ({ ...s, image: fromBlob(s.image), video: fromBlob(s.video) }));
-    const scenes: Scene[] = custom.length ? custom : sentences(chapter.description).map((text) => ({ image: photo, text }));
-    return {
-      title: chapter.title,
-      date: chapter.date,
-      description: chapter.description,
-      thumbnail: custom.find((s) => s.image)?.image ?? photo,
-      scenes,
-    };
-  }),
+  episodes,
 
   rows: [
     { title: 'Top 10 khoảnh khắc hôm nay', top10: true, images: [
@@ -132,7 +225,7 @@ export const film = {
 
   premiere: {
     eyebrow: 'SẮP CÔNG CHIẾU',
-    title: 'Tập đặc biệt: Ngày cưới',
+    title: 'Tập đặc biệt: Tiệc cưới Hà Nội',
     date: weddingConfig.weddingDate,
     venue: weddingConfig.locationName,
     address: weddingConfig.locationAddress,
@@ -143,7 +236,7 @@ export const film = {
     { role: 'Một series của', names: [groomName, brideName] },
     { role: 'Diễn viên chính', names: [`${groomName} trong vai Chú rể`, `${brideName} trong vai Cô dâu`] },
     { role: 'Biên kịch', names: ['Định mệnh', 'Và một tấm vé xe'] },
-    { role: 'Địa điểm quay', names: ['Hà Nội', 'Singapore', 'Đà Nẵng – Hội An', 'Tioman, Malaysia'] },
+    { role: 'Địa điểm quay', names: ['Hà Nội', 'Singapore', 'Tioman, Malaysia', 'Nghệ An'] },
     { role: 'Nhà sản xuất', names: ['Bố mẹ hai bên gia đình'] },
     { role: 'Khán giả đặc biệt', names: ['Bạn, người đang xem bộ phim này'] },
   ],

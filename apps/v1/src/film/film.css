@@ -396,7 +396,7 @@
 .film-scene { position: absolute; inset: 0; overflow: hidden; }
 .film-scene__blur { position: absolute; inset: -5%; width: 110%; height: 110%; object-fit: cover; filter: blur(32px) brightness(0.45); }
 .film-scene__photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.film-scene__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.film-scene__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .film-kb { animation: film-kb-in linear forwards; }
 .film-kb--out { animation-name: film-kb-out; }
 @keyframes film-kb-in { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.12) translate(-1.5%, -1%); } }
@@ -558,4 +558,89 @@
 
 @media (prefers-reduced-motion: reduce) {
   .film-kenburns, .film-kb { animation: none; }
+}
+
+/* ── intro video & photo effects ── */
+.film-intro__video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+.film-fx { position: absolute; inset: 0; overflow: hidden; display: grid; place-items: center; }
+.film-fx > * { grid-area: 1 / 1; }
+.film-fx--burst, .film-fx--stack {
+  background:
+    radial-gradient(circle at 50% 40%, rgb(255 255 255 / 0.06), transparent 60%),
+    radial-gradient(circle at 50% 50%, #1d1d1d, #050505 80%);
+}
+.film-print {
+  height: 44vh;
+  width: auto;
+  max-width: 40vw;
+  object-fit: cover;
+  border: clamp(5px, 0.7vw, 10px) solid #f7f3ec;
+  border-bottom-width: clamp(18px, 2.6vw, 36px);
+  border-radius: 2px;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.65);
+  will-change: transform;
+}
+.film-print--large { height: auto; width: auto; max-height: 60vh; max-width: 60vw; }
+.film-fx__flash { position: absolute; inset: 0; background: #fff; pointer-events: none; z-index: 100; }
+
+.film-fx.film-fx--strip { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4vh; background: linear-gradient(#0b0b0b, #1a1410 55%, #0b0b0b); }
+.film-fx__route {
+  align-self: center;
+  margin-top: -6vh;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  font-family: var(--film-display);
+  font-size: clamp(1.4rem, 3vw, 2.6rem);
+  letter-spacing: 0.08em;
+  color: #f2e6d0;
+  z-index: 2;
+}
+.film-fx__route i { font-style: normal; color: var(--film-red); animation: film-fly 2.4s ease-in-out infinite; }
+@keyframes film-fly { 0%, 100% { transform: translateX(-0.6rem); } 50% { transform: translateX(0.6rem); } }
+.film-strip {
+  flex: none;
+  display: flex;
+  gap: 1.2rem;
+  padding: 2.2rem 1.2rem;
+  width: max-content;
+  background:
+    radial-gradient(circle, #0b0b0b 0.32rem, transparent 0.36rem) 0 0.6rem / 1.4rem 100% repeat-x,
+    radial-gradient(circle, #0b0b0b 0.32rem, transparent 0.36rem) 0 calc(100% - 0.6rem) / 1.4rem 100% repeat-x,
+    #2b2118;
+  background-size: 1.4rem 1.2rem, 1.4rem 1.2rem, auto;
+  background-position: 0 0.5rem, 0 calc(100% - 0.5rem), 0 0;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.7);
+  animation: film-strip linear forwards;
+}
+.film-strip img { height: 48vh; width: auto; border-radius: 3px; object-fit: cover; }
+@keyframes film-strip { from { transform: translateX(8vw); } to { transform: translateX(calc(-100% + 92vw)); } }
+
+.film-card-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  background: radial-gradient(circle at 50% 50%, #1a0204, #000 70%);
+}
+.film-card-text span { display: block; height: 3px; background: var(--film-red); }
+.film-card-text p {
+  margin: 0;
+  padding: 0 1.5rem;
+  text-align: center;
+  font-family: var(--film-display);
+  font-size: clamp(2.2rem, 6vw, 5.5rem);
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 0 30px rgb(229 9 20 / 0.35);
+}
+
+@media (max-width: 760px) {
+  .film-print { height: 30vh; max-width: 60vw; }
+  .film-print--large { max-width: 86vw; max-height: 50vh; }
+  .film-strip img { height: 36vh; }
 }

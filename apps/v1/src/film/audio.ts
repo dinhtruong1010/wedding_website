@@ -56,13 +56,16 @@ const boom = (c: AudioContext) => {
   }
 };
 
-/** Boom, then the music fades in once the boom has rung out. Call from a click. */
-export const startSound = (music: HTMLMediaElement, speed: number) => {
+/**
+ * Starts the film's sound. Call from a click. With `boom`, the original boom plays first;
+ * the music fades in after `musicAfter` seconds (e.g. once the intro video is over).
+ */
+export const startSound = (music: HTMLMediaElement, speed: number, { boom: withBoom = true, musicAfter = 2.2 } = {}) => {
   try {
     const c = wire(music);
     c.resume().catch(() => {});
-    boom(c);
-    const at = c.currentTime + 2.2 / speed;
+    if (withBoom) boom(c);
+    const at = c.currentTime + musicAfter / speed;
     musicGain!.gain.cancelScheduledValues(c.currentTime);
     musicGain!.gain.setValueAtTime(0, at);
     musicGain!.gain.linearRampToValueAtTime(MUSIC_VOLUME, at + 1.8 / speed);
@@ -74,10 +77,45 @@ export const startSound = (music: HTMLMediaElement, speed: number) => {
   }
 };
 
-export const setMuted = (muted: boolean) => {
+let muted = false;
+let ducked = false;
+const applyMusicLevel = () => {
   if (!ctx || !musicGain) return;
   musicGain.gain.cancelScheduledValues(ctx.currentTime);
-  musicGain.gain.setTargetAtTime(muted ? 0 : MUSIC_VOLUME, ctx.currentTime, 0.08);
+  musicGain.gain.setTargetAtTime(muted ? 0 : ducked ? MUSIC_VOLUME * 0.15 : MUSIC_VOLUME, ctx.currentTime, 0.25);
+};
+
+export const setMuted = (value: boolean) => {
+  muted = value;
+  applyMusicLevel();
+  if (voiceGain && ctx) voiceGain.gain.setTargetAtTime(value ? 0 : 1, ctx.currentTime, 0.08);
+};
+
+/** Turns the music down while a clip plays its own sound (the proposal video…). */
+export const duckMusic = (on: boolean) => {
+  ducked = on;
+  applyMusicLevel();
+};
+
+let voiceGain: GainNode | null = null;
+const wiredClips = new WeakSet<HTMLMediaElement>();
+
+/** Routes a video's own sound to the speakers and the recording. Call once per element. */
+export const playClipSound = (clip: HTMLMediaElement) => {
+  if (wiredClips.has(clip)) return;
+  try {
+    const c = context();
+    if (!voiceGain) {
+      voiceGain = c.createGain();
+      voiceGain.gain.value = muted ? 0 : 1;
+      voiceGain.connect(c.destination);
+      voiceGain.connect(recordOut!);
+    }
+    c.createMediaElementSource(clip).connect(voiceGain);
+    wiredClips.add(clip);
+  } catch {
+    // Not routable (e.g. cross-origin without CORS): it still plays through the speakers.
+  }
 };
 
 // ───────────── video export ─────────────

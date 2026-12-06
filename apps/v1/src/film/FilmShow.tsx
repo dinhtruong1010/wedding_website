@@ -5,8 +5,8 @@ import {
   Circle, Download, Pause, Play, Plus, RotateCcw, RotateCw, Search, SkipForward, ThumbsUp, VenetianMask, Volume2, VolumeX,
 } from 'lucide-react';
 import { img, load, media, preloadAll, type Asset, type PreloadProgress } from './assets';
-import { canRecord, download, setMuted as setSoundMuted, startRecording, startSound, type Recording } from './audio';
-import { film, sceneSeconds, type Episode } from './content';
+import { canRecord, download, duckMusic, playClipSound, setMuted as setSoundMuted, startRecording, startSound, type Recording } from './audio';
+import { film, sceneSeconds, type Episode, type Scene } from './content';
 import './film.css';
 
 /**
@@ -40,9 +40,16 @@ const episodeTiming = (ep: Episode) => {
   return { durations, body, total: body + POSTPLAY };
 };
 
+/** Photos fill the screen in a slideshow; in the other effects they are smaller prints. */
+const photoWidth = (scene: Scene) => (scene.image || scene.effect === 'slideshow' || scene.effect === 'stack' ? 1600 : 960);
+
 /** Everything one episode shows, at the sizes it shows them. */
 const episodeAssets = (ep: Episode): Asset[] => [
-  ...ep.scenes.map((s): Asset => (s.video ? { kind: 'file', url: s.video } : { kind: 'image', url: img(s.image ?? '', 1600) })),
+  ...ep.scenes.flatMap((s): Asset[] =>
+    s.video
+      ? [{ kind: 'file', url: s.video }]
+      : [...(s.image ? [s.image] : []), ...(s.images ?? [])].map((url): Asset => ({ kind: 'image', url: img(url, photoWidth(s)) })),
+  ),
   { kind: 'image', url: img(ep.thumbnail, 960) },
 ];
 
@@ -52,6 +59,7 @@ const filmAssets = (): Asset[] => [
     { kind: 'image', url: img(p.image, 960) },
     { kind: 'image', url: img(p.image, 480) },
   ]),
+  ...(film.intro ? [{ kind: 'file', url: film.intro.video } as Asset] : []),
   { kind: 'file', url: film.musicUrl },
   { kind: 'image', url: img(film.billboard.image, 1600) },
   ...film.episodes.map((ep): Asset => ({ kind: 'image', url: img(ep.thumbnail, 480) })),
@@ -66,18 +74,40 @@ const formatMB = (bytes: number) => `${(bytes / 1_048_576).toFixed(1).replace('.
 
 const Wordmark = ({ className = '' }: { className?: string }) => <span className={`film-wordmark ${className}`}>{film.wordmark}</span>;
 
-const Intro = () => (
-  <div className="film-intro">
-    <motion.div
-      className="film-wordmark film-wordmark--intro"
-      initial={{ scale: 0.55, opacity: 0, letterSpacing: '0.4em' }}
-      animate={{ scale: [0.55, 1, 1.04, 9], opacity: [0, 1, 1, 0], letterSpacing: ['0.4em', '0.02em', '0.02em', '0.02em'] }}
-      transition={{ duration: 4 / SPEED, times: [0, 0.3, 0.75, 1], ease: 'easeInOut' }}
-    >
-      {film.wordmark}
-    </motion.div>
-  </div>
-);
+const Intro = ({ onEnd }: { onEnd: () => void }) => {
+  const [src] = useState(() => (film.intro ? media(film.intro.video) : ''));
+  if (film.intro) {
+    return (
+      <div className="film-intro">
+        <video
+          className="film-intro__video"
+          src={src}
+          autoPlay
+          playsInline
+          crossOrigin="anonymous"
+          ref={(el) => {
+            if (!el) return;
+            el.playbackRate = Math.min(SPEED, 4);
+            playClipSound(el);
+          }}
+          onEnded={onEnd}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="film-intro">
+      <motion.div
+        className="film-wordmark film-wordmark--intro"
+        initial={{ scale: 0.55, opacity: 0, letterSpacing: '0.4em' }}
+        animate={{ scale: [0.55, 1, 1.04, 9], opacity: [0, 1, 1, 0], letterSpacing: ['0.4em', '0.02em', '0.02em', '0.02em'] }}
+        transition={{ duration: 4 / SPEED, times: [0, 0.3, 0.75, 1], ease: 'easeInOut' }}
+      >
+        {film.wordmark}
+      </motion.div>
+    </div>
+  );
+};
 
 const Avatar = ({ person, size = 'lg' }: { person: (typeof film.profiles.people)[number]; size?: 'lg' | 'sm' }) => (
   <span className={`film-avatar film-avatar--${size} film-avatar--${person.kind}`}>
@@ -339,31 +369,117 @@ const Details = ({ onEpisode, onClose }: { onEpisode: (ep: number) => void; onCl
   );
 };
 
-const SceneMedia = ({ scene, seconds, flip, paused }: { scene: Episode['scenes'][number]; seconds: number; flip: boolean; paused: boolean }) => {
-  const video = useRef<HTMLVideoElement>(null);
-  // Pick the preloaded copy once, so the element never switches source mid-scene.
-  const [videoSrc] = useState(() => (scene.video ? media(scene.video) : ''));
+/** Seconds since the scene started, frozen while paused (drives the photo effects). */
+const useSceneClock = (paused: boolean) => {
+  const [elapsed, setElapsed] = useState(0);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   useEffect(() => {
-    const v = video.current;
-    if (!v) return;
-    if (paused) v.pause();
-    else v.play().catch(() => {});
-  }, [paused]);
-  if (scene.video) {
-    return (
-      <video
-        ref={video}
-        className="film-scene__video"
-        src={videoSrc}
-        muted
-        playsInline
-        autoPlay
-        preload="auto"
-        onLoadedMetadata={(e) => { e.currentTarget.currentTime = scene.start ?? 0; }}
-      />
-    );
-  }
-  const src = img(scene.image ?? '', 1600);
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      if (!pausedRef.current) setElapsed((e) => e + ((now - last) / 1000) * SPEED);
+      last = now;
+    }, 80);
+    return () => window.clearInterval(timer);
+  }, []);
+  return elapsed;
+};
+
+/** Stable pseudo-random numbers, so a scene looks the same on every run. */
+const rand = (seed: number) => {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/** Photos shot out from the centre of the screen, landing scattered like prints. */
+const Burst = ({ images, seconds, paused }: { images: string[]; seconds: number; paused: boolean }) => {
+  const t = useSceneClock(paused);
+  const gap = Math.max(0.35, (seconds - 2.5) / images.length);
+  const shown = images.filter((_, i) => t >= 0.3 + i * gap).length;
+  return (
+    <div className="film-fx film-fx--burst">
+      {images.slice(0, shown).map((url, i) => (
+        <motion.img
+          key={url}
+          className="film-print"
+          src={img(url, 960)}
+          alt=""
+          style={{ zIndex: i }}
+          initial={{ x: 0, y: 0, scale: 0.15, rotate: 0, opacity: 0 }}
+          animate={{
+            x: `${(rand(i) - 0.5) * 74}vw`,
+            y: `${(rand(i + 40) - 0.62) * 32}vh`,
+            scale: 1,
+            rotate: (rand(i + 80) - 0.5) * 26,
+            opacity: 1,
+          }}
+          transition={{ type: 'spring', stiffness: 260, damping: 18, mass: 0.7 }}
+        />
+      ))}
+      {shown > 0 && (
+        <motion.span key={shown} className="film-fx__flash" initial={{ opacity: 0.5 }} animate={{ opacity: 0 }} transition={{ duration: 0.35 }} />
+      )}
+    </div>
+  );
+};
+
+/** A film reel drifting sideways under the route of the long-distance years. */
+const Filmstrip = ({ images, seconds }: { images: string[]; seconds: number }) => (
+  <div className="film-fx film-fx--strip">
+    <div className="film-fx__route">
+      <span>HÀ NỘI</span>
+      <i>✈</i>
+      <span>SINGAPORE</span>
+    </div>
+    <div className="film-strip" style={{ animationDuration: `${seconds / SPEED}s` }}>
+      {images.map((url, i) => (
+        <img key={url} src={img(url, 960)} alt="" style={{ transform: `rotate(${(rand(i + 7) - 0.5) * 3}deg)` }} />
+      ))}
+    </div>
+  </div>
+);
+
+/** Prints dropped one by one onto a pile. */
+const Stack = ({ images, seconds, paused }: { images: string[]; seconds: number; paused: boolean }) => {
+  const t = useSceneClock(paused);
+  const gap = Math.max(0.6, (seconds - 2) / images.length);
+  return (
+    <div className="film-fx film-fx--stack">
+      {images.map((url, i) =>
+        t >= 0.2 + i * gap ? (
+          <motion.img
+            key={url}
+            className="film-print film-print--large"
+            src={img(url, 1600)}
+            alt=""
+            style={{ zIndex: i }}
+            initial={{ y: '-90vh', x: 0, rotate: (rand(i + 3) - 0.5) * 50, scale: 1.25 }}
+            animate={{ y: `${(rand(i + 9) - 0.5) * 6 - 6}vh`, x: `${(rand(i + 5) - 0.5) * 10}vw`, rotate: (rand(i + 11) - 0.5) * 14, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 170, damping: 20 }}
+          />
+        ) : null,
+      )}
+    </div>
+  );
+};
+
+/** One photo at a time, slow zoom and cross-fade. */
+const Slideshow = ({ images, seconds, paused }: { images: string[]; seconds: number; paused: boolean }) => {
+  const t = useSceneClock(paused);
+  const each = seconds / images.length;
+  const index = Math.min(images.length - 1, Math.floor(t / each));
+  return (
+    <AnimatePresence>
+      <motion.div key={index} className="film-scene" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 / SPEED }}>
+        <Photo url={images[index]} seconds={each} flip={index % 2 === 1} />
+      </motion.div>
+    </AnimatePresence>
+  );
+};
+
+const Photo = ({ url, seconds, flip }: { url: string; seconds: number; flip: boolean }) => {
+  const src = img(url, 1600);
   return (
     <>
       <img className="film-scene__blur" src={src} alt="" />
@@ -375,6 +491,90 @@ const SceneMedia = ({ scene, seconds, flip, paused }: { scene: Episode['scenes']
       />
     </>
   );
+};
+
+/** Full-screen text, e.g. "To be continued…". */
+const Card = ({ text }: { text: string }) => (
+  <div className="film-card-text">
+    <motion.span initial={{ width: 0 }} animate={{ width: '6rem' }} transition={{ duration: 0.8 / SPEED }} />
+    <motion.p
+      initial={{ opacity: 0, letterSpacing: '0.35em' }}
+      animate={{ opacity: 1, letterSpacing: '0.06em' }}
+      transition={{ duration: 1.4 / SPEED, ease: 'easeOut' }}
+    >
+      {text}
+    </motion.p>
+  </div>
+);
+
+/** A video cut; a blurred copy fills the sides of portrait clips. */
+const Clip = ({ scene, paused }: { scene: Scene; paused: boolean }) => {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const backdrop = useRef<HTMLVideoElement | null>(null);
+  // Pick the preloaded copy once, so the element never switches source mid-scene.
+  const [src] = useState(() => media(scene.video ?? ''));
+  useEffect(() => {
+    for (const v of [video.current, backdrop.current]) {
+      if (!v) continue;
+      if (paused) v.pause();
+      else v.play().catch(() => {});
+    }
+  }, [paused]);
+  useEffect(() => {
+    if (!scene.sound) return;
+    duckMusic(true);
+    return () => duckMusic(false);
+  }, [scene.sound]);
+  const start = (el: HTMLVideoElement) => {
+    el.currentTime = scene.start ?? 0;
+    el.playbackRate = Math.min(SPEED, 4);
+  };
+  return (
+    <>
+      <video
+        ref={backdrop}
+        className="film-scene__blur"
+        src={src}
+        muted
+        playsInline
+        autoPlay
+        aria-hidden="true"
+        onLoadedMetadata={(e) => start(e.currentTarget)}
+      />
+      <video
+        ref={(el) => {
+          video.current = el;
+          if (el && scene.sound) playClipSound(el);
+        }}
+        className="film-scene__video"
+        src={src}
+        muted={!scene.sound}
+        crossOrigin="anonymous"
+        playsInline
+        autoPlay
+        preload="auto"
+        onLoadedMetadata={(e) => start(e.currentTarget)}
+      />
+    </>
+  );
+};
+
+const SceneMedia = ({ scene, seconds, flip, paused }: { scene: Scene; seconds: number; flip: boolean; paused: boolean }) => {
+  if (scene.video) return <Clip scene={scene} paused={paused} />;
+  if (scene.card) return <Card text={scene.card} />;
+  if (scene.images?.length) {
+    switch (scene.effect) {
+      case 'burst':
+        return <Burst images={scene.images} seconds={seconds} paused={paused} />;
+      case 'filmstrip':
+        return <Filmstrip images={scene.images} seconds={seconds} />;
+      case 'stack':
+        return <Stack images={scene.images} seconds={seconds} paused={paused} />;
+      default:
+        return <Slideshow images={scene.images} seconds={seconds} paused={paused} />;
+    }
+  }
+  return <Photo url={scene.image ?? ''} seconds={seconds} flip={flip} />;
 };
 
 const Player = ({
@@ -600,7 +800,8 @@ type Script = (d: Director, step: Step) => Promise<void>;
 
 const SCRIPTS: Partial<Record<StepId, Script>> = {
   intro: async (d) => {
-    await d.wait(4.3);
+    // The intro video also moves on by itself when it ends; this is the safety net.
+    await d.wait((film.intro?.seconds ?? 4) + 0.6);
     d.next();
   },
   profiles: async (d) => {
@@ -662,7 +863,7 @@ const SCRIPTS: Partial<Record<StepId, Script>> = {
     d.show();
     await d.moveTo(0.5, 0.7, 0.8);
     await d.scroll('home', 'rows', 1.6, 90);
-    await d.move('card-0-7', 0.9);
+    await d.move(`card-0-${film.episodes.length - 1}`, 0.9);
     await d.wait(1.2);
     await d.move('card-1-0', 0.9);
     await d.wait(1.2);
@@ -876,7 +1077,7 @@ export default function FilmShow() {
     startedRef.current = true;
     setStarted(true);
     setStepIndex(0);
-    if (audioRef.current) startSound(audioRef.current, SPEED);
+    if (audioRef.current) startSound(audioRef.current, SPEED, film.intro ? { boom: false, musicAfter: film.intro.seconds } : {});
   }, []);
 
   // End of the credits: save the recording, if one is running.
@@ -994,7 +1195,7 @@ export default function FilmShow() {
   const renderScreen = () => {
     switch (step.id) {
       case 'intro':
-        return <Intro />;
+        return <Intro onEnd={() => go(stepIndexOf('profiles'))} />;
       case 'profiles':
         return <Profiles onPick={(i) => { setProfile(i); next(); }} />;
       case 'loading':
