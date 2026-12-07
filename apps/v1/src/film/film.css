@@ -644,3 +644,40 @@
   .film-print--large { max-width: 86vw; max-height: 50vh; }
   .film-strip img { height: 36vh; }
 }
+
+/* ── countdown before the outro ── */
+.film-countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 50%, #1c0204, #000 70%);
+}
+.film-countdown > * { grid-area: 1 / 1; }
+.film-countdown svg { width: min(46vh, 70vw); height: auto; transform: rotate(-90deg); }
+.film-countdown__track { fill: none; stroke: rgb(255 255 255 / 0.08); stroke-width: 2.5; }
+.film-countdown__ring {
+  fill: none;
+  stroke: var(--film-red);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 276.5;
+  stroke-dashoffset: 0;
+  animation: film-ring linear forwards;
+}
+@keyframes film-ring { to { stroke-dashoffset: 276.5; } }
+.film-countdown__num {
+  font-family: var(--film-display);
+  font-size: min(26vh, 40vw);
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 40px rgb(229 9 20 / 0.5);
+}
+.film-countdown__label {
+  align-self: end;
+  margin-bottom: 10vh;
+  font-family: var(--film-display);
+  color: var(--film-red);
+  font-size: clamp(1.2rem, 2.2vw, 2rem);
+  letter-spacing: 0.05em;
+}

@@ -222,6 +222,13 @@
       "duration": 4.1,
       "width": 1920,
       "height": 1080
+    },
+    "outro.mp4": {
+      "kind": "video",
+      "audio": true,
+      "duration": 13.1,
+      "width": 1024,
+      "height": 576
     }
   }
 }

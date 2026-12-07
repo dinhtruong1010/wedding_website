@@ -73,6 +73,7 @@ const video = (folder: string, name?: string) => {
 };
 
 const introFile = (media.files as Record<string, Omit<MediaFile, 'file'>>)['netflix_intro.mp4'];
+const outroFile = (media.files as Record<string, Omit<MediaFile, 'file'>>)['outro.mp4'];
 
 /** Last word of each name, e.g. "Trường", "Ngà". */
 const short = (name: string) => name.trim().split(/\s+/).pop() ?? name;
@@ -182,6 +183,9 @@ export const film = {
   musicUrl: '/audio/Audio_ido.mp3',
   /** Opening video (plays with its own sound before the music). Empty = animated wordmark. */
   intro: introFile ? { video: filmUrl('netflix_intro.mp4'), seconds: introFile.duration ?? 4 } : null,
+  /** Last screen: a 10 → 1 countdown, then this video (with its own sound). */
+  countdownFrom: 10,
+  outro: outroFile ? { video: filmUrl('outro.mp4'), seconds: outroFile.duration ?? 10 } : null,
 
   start: {
     title: 'Nhấn để bắt đầu',

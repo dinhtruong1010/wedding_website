@@ -56,25 +56,65 @@ const boom = (c: AudioContext) => {
   }
 };
 
-/**
- * Starts the film's sound. Call from a click. With `boom`, the original boom plays first;
- * the music fades in after `musicAfter` seconds (e.g. once the intro video is over).
- */
-export const startSound = (music: HTMLMediaElement, speed: number, { boom: withBoom = true, musicAfter = 2.2 } = {}) => {
+/** Unlocks the sound (call from the start click). Nothing plays yet. */
+export const initSound = (music: HTMLMediaElement) => {
   try {
-    const c = wire(music);
-    c.resume().catch(() => {});
-    if (withBoom) boom(c);
-    const at = c.currentTime + musicAfter / speed;
-    musicGain!.gain.cancelScheduledValues(c.currentTime);
-    musicGain!.gain.setValueAtTime(0, at);
-    musicGain!.gain.linearRampToValueAtTime(MUSIC_VOLUME, at + 1.8 / speed);
-    music.currentTime = 0;
-    music.play().catch(() => {});
+    wire(music).resume().catch(() => {});
   } catch {
-    // Web Audio unavailable: plain playback.
-    music.play().catch(() => {});
+    /* Web Audio unavailable */
   }
+};
+
+let musicOn = false;
+
+/** Background music from the top, fading in (after a profile is picked). */
+export const startMusic = (music: HTMLMediaElement, speed: number) => {
+  musicOn = true;
+  music.currentTime = 0;
+  music.play().catch(() => {});
+  if (!ctx || !musicGain) return;
+  const now = ctx.currentTime;
+  musicGain.gain.cancelScheduledValues(now);
+  musicGain.gain.setValueAtTime(0, now);
+  musicGain.gain.linearRampToValueAtTime(muted ? 0 : MUSIC_VOLUME, now + 1.5 / speed);
+};
+
+/** Fades the music out (before the outro, which has its own sound). */
+export const endMusic = (music: HTMLMediaElement, seconds = 2) => {
+  musicOn = false;
+  if (!ctx || !musicGain) {
+    music.pause();
+    return;
+  }
+  musicGain.gain.cancelScheduledValues(ctx.currentTime);
+  musicGain.gain.setTargetAtTime(0, ctx.currentTime, seconds / 4);
+  setTimeout(() => { if (!musicOn) music.pause(); }, seconds * 1000 + 200);
+};
+
+/** A soft mouse click (press + release), made with Web Audio; recorded too. */
+export const clickSound = () => {
+  if (!ctx || muted) return;
+  const c = ctx;
+  const tick = (at: number, level: number, freq: number) => {
+    const length = Math.floor(c.sampleRate * 0.018);
+    const buffer = c.createBuffer(1, length, c.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let n = 0; n < length; n++) data[n] = (Math.random() * 2 - 1) * Math.pow(1 - n / length, 4);
+    const source = c.createBufferSource();
+    source.buffer = buffer;
+    const band = c.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = freq;
+    band.Q.value = 1.4;
+    const gain = c.createGain();
+    gain.gain.value = level;
+    source.connect(band).connect(gain);
+    gain.connect(c.destination);
+    gain.connect(recordOut!);
+    source.start(at);
+  };
+  tick(c.currentTime, 0.9, 3200);
+  tick(c.currentTime + 0.075, 0.5, 2600);
 };
 
 let muted = false;
@@ -82,7 +122,7 @@ let ducked = false;
 const applyMusicLevel = () => {
   if (!ctx || !musicGain) return;
   musicGain.gain.cancelScheduledValues(ctx.currentTime);
-  musicGain.gain.setTargetAtTime(muted ? 0 : ducked ? MUSIC_VOLUME * 0.15 : MUSIC_VOLUME, ctx.currentTime, 0.25);
+  musicGain.gain.setTargetAtTime(muted || !musicOn ? 0 : ducked ? MUSIC_VOLUME * 0.15 : MUSIC_VOLUME, ctx.currentTime, 0.25);
 };
 
 export const setMuted = (value: boolean) => {

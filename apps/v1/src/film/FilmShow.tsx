@@ -5,7 +5,10 @@ import {
   Circle, Download, Pause, Play, Plus, RotateCcw, RotateCw, Search, SkipForward, ThumbsUp, VenetianMask, Volume2, VolumeX,
 } from 'lucide-react';
 import { img, load, media, preloadAll, type Asset, type PreloadProgress } from './assets';
-import { canRecord, download, duckMusic, playClipSound, setMuted as setSoundMuted, startRecording, startSound, type Recording } from './audio';
+import {
+  canRecord, clickSound, download, duckMusic, endMusic, initSound, playClipSound, setMuted as setSoundMuted, startMusic, startRecording,
+  type Recording,
+} from './audio';
 import { film, sceneSeconds, type Episode, type Scene } from './content';
 import './film.css';
 
@@ -32,7 +35,8 @@ const clock = (seconds: number) => {
 const TITLE_EXTRA = 1.5;
 /** Seconds of the "next episode" post-play screen at the end of each episode. */
 const POSTPLAY = 5;
-const CREDITS_SECONDS = 30;
+/** Seconds of the last screen: countdown, then the outro video. */
+const OUTRO_SECONDS = film.countdownFrom + (film.outro?.seconds ?? 6) + 0.8;
 
 const episodeTiming = (ep: Episode) => {
   const durations = ep.scenes.map((s, i) => sceneSeconds(s) + (i === 0 ? TITLE_EXTRA : 0));
@@ -60,6 +64,7 @@ const filmAssets = (): Asset[] => [
     { kind: 'image', url: img(p.image, 480) },
   ]),
   ...(film.intro ? [{ kind: 'file', url: film.intro.video } as Asset] : []),
+  ...(film.outro ? [{ kind: 'file', url: film.outro.video } as Asset] : []),
   { kind: 'file', url: film.musicUrl },
   { kind: 'image', url: img(film.billboard.image, 1600) },
   ...film.episodes.map((ep): Asset => ({ kind: 'image', url: img(ep.thumbnail, 480) })),
@@ -742,26 +747,72 @@ const Premiere = () => {
   );
 };
 
-const Credits = () => (
-  <div className="film-credits">
-    <div className="film-credits__roll" style={{ animationDuration: `${(CREDITS_SECONDS - 4) / SPEED}s` }}>
-      {film.credits.map((block) => (
-        <div className="film-credits__block" key={block.role}>
-          <div className="film-credits__role">{block.role}</div>
-          {block.names.map((name) => <div className="film-credits__name" key={name}>{name}</div>)}
-        </div>
-      ))}
-      <div className="film-credits__end">
-        <Wordmark />
-        <p>{film.thanks}</p>
+/** 10 → 1 countdown, then the outro video with its own sound. */
+const Outro = ({ paused, onEnd }: { paused: boolean; onEnd: () => void }) => {
+  const t = useSceneClock(paused);
+  const from = film.countdownFrom;
+  const left = Math.max(0, Math.ceil(from - t));
+  const video = useRef<HTMLVideoElement | null>(null);
+  const [src] = useState(() => (film.outro ? media(film.outro.video) : ''));
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    if (paused) v.pause();
+    else v.play().catch(() => {});
+  }, [paused, left]);
+  if (left > 0 || !film.outro) {
+    return (
+      <div className="film-countdown">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="44" className="film-countdown__track" />
+          <circle
+            key={left}
+            cx="50"
+            cy="50"
+            r="44"
+            className="film-countdown__ring"
+            style={{ animationDuration: `${1 / SPEED}s` }}
+          />
+        </svg>
+        <AnimatePresence mode="popLayout">
+          <motion.span
+            key={left}
+            className="film-countdown__num"
+            initial={{ scale: 1.8, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.6, opacity: 0 }}
+            transition={{ duration: 0.35 / SPEED }}
+          >
+            {left || ''}
+          </motion.span>
+        </AnimatePresence>
+        <span className="film-countdown__label">{film.wordmark}</span>
       </div>
+    );
+  }
+  return (
+    <div className="film-intro">
+      <video
+        ref={(el) => {
+          video.current = el;
+          if (!el) return;
+          el.playbackRate = Math.min(SPEED, 4);
+          playClipSound(el);
+        }}
+        className="film-intro__video"
+        src={src}
+        autoPlay
+        playsInline
+        crossOrigin="anonymous"
+        onEnded={onEnd}
+      />
     </div>
-  </div>
-);
+  );
+};
 
 // ───────────────────────────── steps & cursor script ─────────────────────────────
 
-type StepId = 'intro' | 'profiles' | 'loading' | 'home' | 'details' | 'player' | 'browse' | 'premiere' | 'credits';
+type StepId = 'intro' | 'profiles' | 'loading' | 'home' | 'details' | 'player' | 'browse' | 'premiere' | 'outro';
 interface Step { id: StepId; ep?: number; label: string }
 
 const STEPS: Step[] = [
@@ -773,7 +824,7 @@ const STEPS: Step[] = [
   ...film.episodes.map((ep, i) => ({ id: 'player' as const, ep: i, label: `Tập ${i + 1}: ${ep.title}` })),
   { id: 'browse', label: 'Album' },
   { id: 'premiere', label: 'Sắp công chiếu' },
-  { id: 'credits', label: 'Lời cảm ơn' },
+  { id: 'outro', label: 'Kết thúc' },
 ];
 /** Steps that share a mounted screen (home + its details modal) share a key. */
 const screenKeyOf = (step: Step) => (step.id === 'details' ? 'home' : step.id === 'player' ? `player-${step.ep}` : step.id);
@@ -821,17 +872,11 @@ const SCRIPTS: Partial<Record<StepId, Script>> = {
     d.next();
   },
   home: async (d) => {
-    await d.wait(1.2);
+    await d.wait(1.4);
     d.show();
-    await d.moveTo(0.62, 0.45, 1);
-    await d.wait(3.2); // time to read the synopsis
-    await d.move('nav-1', 1);
-    await d.wait(0.4);
-    await d.move('nav-new', 0.6);
-    await d.wait(0.5);
-    await d.move('billboard-play', 1.1);
-    await d.wait(1.2);
-    await d.click('billboard-info');
+    await d.move('billboard-play', 1.2);
+    await d.wait(0.6);
+    await d.click('billboard-play');
   },
   details: async (d) => {
     await d.wait(1.6);
@@ -887,9 +932,9 @@ const SCRIPTS: Partial<Record<StepId, Script>> = {
     await d.wait(13);
     d.next();
   },
-  credits: async (d) => {
+  outro: async (d) => {
     d.hide();
-    await d.wait(CREDITS_SECONDS);
+    await d.wait(OUTRO_SECONDS);
     d.finish();
   },
 };
@@ -1032,6 +1077,7 @@ export default function FilmShow() {
         setPressing((n) => n + 1);
         await wait(0.15);
         setHover(null);
+        clickSound();
         query(id)?.click();
       },
       scroll: async (container, targetId, seconds = 1.2, offset = 0) => {
@@ -1072,12 +1118,29 @@ export default function FilmShow() {
     void preloadAll(filmAssets(), setProgress);
   }, []);
 
+  // Music: starts with the profile click (or when the profile screen is skipped with →),
+  // and fades out at the end of the countdown so the outro's own sound plays alone.
+  const musicStarted = useRef(false);
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!started || !audio) return;
+    if (step.id === 'outro') {
+      musicStarted.current = false;
+      const timer = window.setTimeout(() => endMusic(audio, 2 / SPEED), Math.max(0, (film.countdownFrom - 2) / SPEED) * 1000);
+      return () => window.clearTimeout(timer);
+    }
+    if (!musicStarted.current && stepIndex > stepIndexOf('profiles')) {
+      musicStarted.current = true;
+      startMusic(audio, SPEED);
+    }
+  }, [started, step.id, stepIndex]);
+
   const start = useCallback(() => {
     if (startedRef.current) return;
     startedRef.current = true;
     setStarted(true);
     setStepIndex(0);
-    if (audioRef.current) startSound(audioRef.current, SPEED, film.intro ? { boom: false, musicAfter: film.intro.seconds } : {});
+    if (audioRef.current) initSound(audioRef.current);
   }, []);
 
   // End of the credits: save the recording, if one is running.
@@ -1126,7 +1189,7 @@ export default function FilmShow() {
     const audio = audioRef.current;
     if (!audio || !started) return;
     if (paused) audio.pause();
-    else audio.play().catch(() => {});
+    else if (musicStarted.current) audio.play().catch(() => {});
   }, [paused, started]);
 
   const showControls = useCallback(() => {
@@ -1197,7 +1260,18 @@ export default function FilmShow() {
       case 'intro':
         return <Intro onEnd={() => go(stepIndexOf('profiles'))} />;
       case 'profiles':
-        return <Profiles onPick={(i) => { setProfile(i); next(); }} />;
+        return (
+          <Profiles
+            onPick={(i) => {
+              setProfile(i);
+              if (audioRef.current && !musicStarted.current) {
+                musicStarted.current = true;
+                startMusic(audioRef.current, SPEED);
+              }
+              next();
+            }}
+          />
+        );
       case 'loading':
         return <Loading />;
       case 'home':
@@ -1217,8 +1291,8 @@ export default function FilmShow() {
         );
       case 'premiere':
         return <Premiere />;
-      case 'credits':
-        return <Credits />;
+      case 'outro':
+        return <Outro paused={paused} onEnd={() => onFinishRef.current()} />;
     }
   };
 
