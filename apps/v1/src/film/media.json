@@ -223,6 +223,13 @@
       "width": 1920,
       "height": 1080
     },
+    "outro_video_upscaled.mp4": {
+      "kind": "video",
+      "audio": true,
+      "duration": 17,
+      "width": 3822,
+      "height": 2168
+    },
     "outro.mp4": {
       "kind": "video",
       "audio": true,

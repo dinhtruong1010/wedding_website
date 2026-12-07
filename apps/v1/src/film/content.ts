@@ -73,7 +73,9 @@ const video = (folder: string, name?: string) => {
 };
 
 const introFile = (media.files as Record<string, Omit<MediaFile, 'file'>>)['netflix_intro.mp4'];
-const outroFile = (media.files as Record<string, Omit<MediaFile, 'file'>>)['outro.mp4'];
+/** The 4K outro made for the LED wall; outro.mp4 is the older 1024 px version. */
+const OUTRO = 'outro_video_upscaled.mp4';
+const outroFile = (media.files as Record<string, Omit<MediaFile, 'file'>>)[OUTRO];
 
 /** Last word of each name, e.g. "Trường", "Ngà". */
 const short = (name: string) => name.trim().split(/\s+/).pop() ?? name;
@@ -185,7 +187,7 @@ export const film = {
   intro: introFile ? { video: filmUrl('netflix_intro.mp4'), seconds: introFile.duration ?? 4 } : null,
   /** Last screen: a 10 → 1 countdown, then this video (with its own sound). */
   countdownFrom: 10,
-  outro: outroFile ? { video: filmUrl('outro.mp4'), seconds: outroFile.duration ?? 10 } : null,
+  outro: outroFile ? { video: filmUrl(OUTRO), seconds: outroFile.duration ?? 10 } : null,
 
   start: {
     title: 'Nhấn để bắt đầu',
