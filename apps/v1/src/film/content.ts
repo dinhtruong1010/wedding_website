@@ -50,7 +50,11 @@ const { groomName, brideName } = weddingConfig;
  * wedding/). Locally they come from apps/v1/public/film/. Paths are URL-encoded
  * because the folder names have spaces and Vietnamese letters.
  */
-const blobBase = import.meta.env.PROD ? (import.meta.env.VITE_BLOB_PUBLIC_BASE_URL ?? '').replace(/\/$/, '') : '';
+/** Public URL of the Blob store "weddingdatalake" (also allowed in vercel.json `remotePatterns`). */
+const FILM_BLOB_DEFAULT = 'https://ysbdrn9l73bqap2q.public.blob.vercel-storage.com';
+const blobBase = import.meta.env.PROD
+  ? (import.meta.env.VITE_FILM_BLOB_BASE_URL || import.meta.env.VITE_BLOB_PUBLIC_BASE_URL || FILM_BLOB_DEFAULT).replace(/\/$/, '')
+  : '';
 const filmUrl = (path: string) => encodeURI(blobBase ? `${blobBase}/wedding/film/${path}` : `/film/${path}`);
 
 type MediaFile = { file: string; kind: 'image' | 'video'; duration?: number; audio?: boolean; width?: number; height?: number };
