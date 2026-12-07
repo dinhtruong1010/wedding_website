@@ -10,6 +10,7 @@ import {
   type Recording,
 } from './audio';
 import { film, sceneSeconds, type Episode, type Scene } from './content';
+import { OutroScene } from './outro';
 import './film.css';
 
 /**
@@ -790,8 +791,10 @@ const Outro = ({ paused, onEnd }: { paused: boolean; onEnd: () => void }) => {
       </div>
     );
   }
+  // The picture is drawn live (sharp at any size); outro.mp4 only gives the sound.
   return (
     <div className="film-intro">
+      <OutroScene t={t - from} total={film.outro.seconds} />
       <video
         ref={(el) => {
           video.current = el;
@@ -799,12 +802,13 @@ const Outro = ({ paused, onEnd }: { paused: boolean; onEnd: () => void }) => {
           el.playbackRate = Math.min(SPEED, 4);
           playClipSound(el);
         }}
-        className="film-intro__video"
+        className="film-outro__sound"
         src={src}
         autoPlay
         playsInline
         crossOrigin="anonymous"
         onEnded={onEnd}
+        aria-hidden="true"
       />
     </div>
   );
